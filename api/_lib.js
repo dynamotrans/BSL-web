@@ -1,43 +1,118 @@
 // Utilidades compartidas por las funciones de /api (los archivos con "_" no se publican como ruta).
 import crypto from 'node:crypto';
 
-// SHA-256 de "usuario:clave" del panel. La clave en claro no está en ningún archivo.
+import { get, put } from '@vercel/blob';
+
+// Acceso al panel. Al principio vale la clave de siempre (solo su SHA-256, aquí abajo). Desde Ajustes → «Acceso y
+// seguridad» se cambia usuario y clave (se guarda con scrypt) y se activa Google Authenticator, todo en
+// privado/acceso.json del almacén. Ese archivo también guarda el secreto con el que se firman las sesiones:
+// cambiarlo cierra todas las sesiones abiertas.
 const ADMIN_HASH = process.env.BSL_ADMIN_HASH || '10e13f83f1e159976fd32f265d70210c0e6baff1a783ce3c497236cfdc9aed27';
 // Usuario de solo lectura (comercial): ve todo el panel pero no puede cambiar nada.
 const READER_HASH = process.env.BSL_READER_HASH || 'e1cafaf62ccfc07055968f6922daf7805853468cd2bf539e7a485a65ff751ede';
-// Secreto para firmar la sesión del panel. Se puede sobrescribir con la variable BSL_SESSION_SECRET en Vercel.
+// Secreto de respaldo para firmar la sesión mientras no exista privado/acceso.json.
 const SECRET = process.env.BSL_SESSION_SECRET || 'VYpIzBHwkBcdYIC0eofkEYkTY2ByxN8PA5iCZfei';
 const SESSION_HOURS = 12;
 
 export const DATA_PATH = 'datos/habitaciones.json';
 export const GESTION_PATH = 'privado/gestion.json';
+export const ACCESO_PATH = 'privado/acceso.json';
+export const ROLES = ['admin', 'lectura'];
 
 const sha256 = (t) => crypto.createHash('sha256').update(t).digest('hex');
-const hmac = (t) => crypto.createHmac('sha256', SECRET).update(t).digest('hex');
-const same = (a, b) => a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
+const same = (a, b) => typeof a === 'string' && typeof b === 'string' && a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
+export { sha256 };
 
-// Devuelve el rol ('admin' o 'lectura') o false si usuario/clave no son correctos
-export function checkLogin(user, key) {
+/* ---------- privado/acceso.json (con caché de 20 s por instancia) ---------- */
+let cache = null, cacheT = 0;
+export async function leerAcceso(fresco) {
+  if (!fresco && cache && Date.now() - cacheT < 20e3) return cache;
+  let a = {};
+  if (blobReady()) {
+    try {
+      const r = await get(ACCESO_PATH, { access: 'private', useCache: false });
+      if (r && r.statusCode === 200) a = JSON.parse((await readStream(r.stream)).toString('utf8'));
+    } catch (e) { if (!(e && /not.?found/i.test(e.name + e.message))) throw e; }
+  }
+  if (!a.usuarios) a.usuarios = {};
+  cache = a; cacheT = Date.now();
+  return a;
+}
+export async function guardarAcceso(a) {
+  await put(ACCESO_PATH, JSON.stringify(a), { access: 'private', addRandomSuffix: false, allowOverwrite: true, contentType: 'application/json' });
+  cache = a; cacheT = Date.now();
+}
+// Nuevo secreto de sesiones: todas las sesiones abiertas dejan de valer
+export function rotarSesiones(a) { a.secreto = crypto.randomBytes(32).toString('hex'); }
+async function firma(t) { const a = await leerAcceso(); return crypto.createHmac('sha256', a.secreto || SECRET).update(t).digest('hex'); }
+
+/* ---------- Claves (scrypt) ---------- */
+export function hashClave(k) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  return 'scrypt$' + salt + '$' + crypto.scryptSync(String(k), salt, 32).toString('hex');
+}
+function verificarClave(k, h) {
+  const m = /^scrypt\$([0-9a-f]+)\$([0-9a-f]{64})$/.exec(h || '');
+  return !!m && same(crypto.scryptSync(String(k), m[1], 32).toString('hex'), m[2]);
+}
+// Rol ('admin' | 'lectura') si usuario y clave son correctos; si no, false
+export async function checkLogin(user, key) {
   if (typeof user !== 'string' || typeof key !== 'string') return false;
-  const h = sha256(user.trim().toLowerCase() + ':' + key.trim());
-  if (same(h, ADMIN_HASH)) return 'admin';
-  if (same(h, READER_HASH)) return 'lectura';
+  const u = user.trim().toLowerCase(), k = key.trim(), a = await leerAcceso();
+  for (const rol of ROLES) {
+    const c = a.usuarios[rol];
+    if (c && c.clave) { if (c.user === u && verificarClave(k, c.clave)) return rol; }
+    else if (same(sha256(u + ':' + k), rol === 'admin' ? ADMIN_HASH : READER_HASH)) return rol;
+  }
   return false;
 }
 
-// Sesión: caducidad.rol.firma (a = admin, r = solo lectura)
-export function makeToken(role) {
-  const exp = Date.now() + SESSION_HOURS * 3600e3, r = role === 'admin' ? 'a' : 'r';
-  return exp + '.' + r + '.' + hmac(exp + '.' + r);
+/* ---------- Google Authenticator (TOTP, RFC 6238: SHA-1, 6 cifras, 30 s) ---------- */
+const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+export function nuevoTotp() {
+  let bits = '', out = '';
+  for (const x of crypto.randomBytes(20)) bits += x.toString(2).padStart(8, '0');
+  for (let i = 0; i + 5 <= bits.length; i += 5) out += B32[parseInt(bits.slice(i, i + 5), 2)];
+  return out;
+}
+function b32(s) {
+  let bits = ''; const out = [];
+  for (const ch of String(s).toUpperCase()) { const v = B32.indexOf(ch); if (v >= 0) bits += v.toString(2).padStart(5, '0'); }
+  for (let i = 0; i + 8 <= bits.length; i += 8) out.push(parseInt(bits.slice(i, i + 8), 2));
+  return Buffer.from(out);
+}
+function hotp(key, n) {
+  const c = Buffer.alloc(8); c.writeBigUInt64BE(BigInt(n));
+  const h = crypto.createHmac('sha1', key).update(c).digest(), o = h[19] & 15;
+  return String((((h[o] & 127) << 24) | (h[o + 1] << 16) | (h[o + 2] << 8) | h[o + 3]) % 1e6).padStart(6, '0');
+}
+// Devuelve el paso de tiempo del código si es válido (admite ±30 s y nunca el mismo código dos veces), o 0
+export function verificarTotp(secret, code, ultimo, ahora) {
+  const c = String(code || '').replace(/\s/g, '');
+  if (!/^\d{6}$/.test(c)) return 0;
+  const key = b32(secret), t = Math.floor((ahora || Date.now()) / 30000);
+  for (const d of [0, -1, 1]) if (t + d > (ultimo || 0) && same(hotp(key, t + d), c)) return t + d;
+  return 0;
+}
+export { hotp as _hotp, b32 as _b32 };
+// Códigos de emergencia (un solo uso): se enseñan una vez y se guarda solo su SHA-256
+export function codigosEmergencia() {
+  const plano = Array.from({ length: 8 }, () => { const h = crypto.randomBytes(4).toString('hex'); return h.slice(0, 4) + '-' + h.slice(4); });
+  return { plano, hashes: plano.map((x) => sha256(x)) };
 }
 
+/* ---------- Sesión: caducidad.rol.firma (a = admin, r = solo lectura) ---------- */
+export async function makeToken(role) {
+  const exp = Date.now() + SESSION_HOURS * 3600e3, r = role === 'admin' ? 'a' : 'r';
+  return exp + '.' + r + '.' + (await firma(exp + '.' + r));
+}
 // Rol de la sesión ('admin' | 'lectura') o false si no hay sesión válida
-export function isAuthed(req) {
+export async function isAuthed(req) {
   const m = /^Bearer (\d+)\.([ar])\.([0-9a-f]{64})$/.exec(req.headers.authorization || '');
-  if (!m || +m[1] < Date.now() || !same(hmac(m[1] + '.' + m[2]), m[3])) return false;
+  if (!m || +m[1] < Date.now() || !same(await firma(m[1] + '.' + m[2]), m[3])) return false;
   return m[2] === 'a' ? 'admin' : 'lectura';
 }
-export const canWrite = (req) => isAuthed(req) === 'admin';
+export const canWrite = async (req) => (await isAuthed(req)) === 'admin';
 export const READONLY_MSG = 'Tu usuario es de solo lectura: no puede cambiar nada.';
 
 export function blobReady() {

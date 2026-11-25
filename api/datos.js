@@ -19,8 +19,8 @@ export default async function handler(req, res) {
   }
 
   if (req.method === 'POST') {
-    if (!isAuthed(req)) return send(res, 401, { error: 'Sesión caducada. Vuelve a entrar.' });
-    if (!canWrite(req)) return send(res, 403, { error: READONLY_MSG });
+    if (!(await isAuthed(req))) return send(res, 401, { error: 'Sesión caducada. Vuelve a entrar.' });
+    if (!(await canWrite(req))) return send(res, 403, { error: READONLY_MSG });
     const data = cleanData(req.body && req.body.data);
     if (!data) return send(res, 400, { error: 'Datos no válidos' });
     await put(DATA_PATH, JSON.stringify(data), {

@@ -13,7 +13,7 @@ const ID = /^[a-z0-9]{12,40}$/;
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   if (!blobReady()) return send(res, 503, { error: 'Almacén no conectado' });
-  if (!isAuthed(req)) return send(res, 401, { error: 'Sesión caducada. Vuelve a entrar.' });
+  if (!(await isAuthed(req))) return send(res, 401, { error: 'Sesión caducada. Vuelve a entrar.' });
 
   if (req.method === 'GET') {
     const p = String((req.query && req.query.p) || '');
@@ -39,7 +39,7 @@ export default async function handler(req, res) {
   }
 
   if (req.method === 'POST') {
-    if (!canWrite(req)) return send(res, 403, { error: READONLY_MSG });
+    if (!(await canWrite(req))) return send(res, 403, { error: READONLY_MSG });
     const b0 = req.body || {};
     if (b0.op === 'parte') { // un trozo de un archivo grande (base64 sin cabecera)
       const id = String(b0.id || ''), i = +b0.i;

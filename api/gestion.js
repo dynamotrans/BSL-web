@@ -17,7 +17,7 @@ function overlaps(g) {
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   if (!blobReady()) return send(res, 503, { error: 'Almacén no conectado' });
-  if (!isAuthed(req)) return send(res, 401, { error: 'Sesión caducada. Vuelve a entrar.' });
+  if (!(await isAuthed(req))) return send(res, 401, { error: 'Sesión caducada. Vuelve a entrar.' });
 
   if (req.method === 'GET') {
     try {
@@ -33,7 +33,7 @@ export default async function handler(req, res) {
   }
 
   if (req.method === 'POST') {
-    if (!canWrite(req)) return send(res, 403, { error: READONLY_MSG });
+    if (!(await canWrite(req))) return send(res, 403, { error: READONLY_MSG });
     let prev = { contratos: [] };
     try {
       const r0 = await get(GESTION_PATH, { access: 'private', useCache: false });

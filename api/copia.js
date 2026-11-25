@@ -69,14 +69,14 @@ export default async function handler(req, res) {
 
   if (req.method === 'GET' && !q.listar && !q.fecha) {
     // Lo llama el cron cada noche. Solo hace algo una vez al día, así que repetirlo no gasta ni estropea nada.
-    if (!esCron(req) && !canWrite(req)) return send(res, 401, { error: 'No autorizado' });
+    if (!esCron(req) && !(await canWrite(req))) return send(res, 401, { error: 'No autorizado' });
     try { return send(res, 200, await hacerCopia(false)); } catch (e) { return send(res, 500, { error: 'No se pudo hacer la copia: ' + (e.message || e) }); }
   }
 
-  if (!isAuthed(req)) return send(res, 401, { error: 'Sesión caducada. Vuelve a entrar.' });
+  if (!(await isAuthed(req))) return send(res, 401, { error: 'Sesión caducada. Vuelve a entrar.' });
 
   if (req.method === 'POST') {
-    if (!canWrite(req)) return send(res, 403, { error: READONLY_MSG });
+    if (!(await canWrite(req))) return send(res, 403, { error: READONLY_MSG });
     try { return send(res, 200, await hacerCopia(true)); } catch (e) { return send(res, 500, { error: 'No se pudo hacer la copia: ' + (e.message || e) }); }
   }
 

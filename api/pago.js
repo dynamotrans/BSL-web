@@ -16,8 +16,8 @@ async function stripe(path, params, key) {
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   if (req.method !== 'POST') return send(res, 405, { error: 'Método no permitido' });
-  if (!isAuthed(req)) return send(res, 401, { error: 'Sesión caducada. Vuelve a entrar.' });
-  if (!canWrite(req)) return send(res, 403, { error: READONLY_MSG });
+  if (!(await isAuthed(req))) return send(res, 401, { error: 'Sesión caducada. Vuelve a entrar.' });
+  if (!(await canWrite(req))) return send(res, 403, { error: READONLY_MSG });
   const key = String(process.env.STRIPE_SECRET_KEY || '').trim();
   if (!key) return send(res, 503, { error: 'Los pagos con Stripe todavía no están activados. En cuanto la cuenta esté verificada y la clave puesta en Vercel, este botón generará el enlace.' });
   // Solo se mira el prefijo (sk_live / rk_live / pk_live…) para diagnosticar; la clave nunca se muestra.

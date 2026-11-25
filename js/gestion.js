@@ -1386,6 +1386,7 @@
         if (y === y0) return '<label class="switch"><input type="checkbox" id="aj-ya"' + (aj.entrarYa !== false ? ' checked' : '') + '> Curso ' + B.courseLabel(y) + ' <b>(actual)</b> <small>resto del curso: habitaciones libres ya o que quedan libres antes del 31 jul ' + (y + 1) + '</small></label>';
         return '<label class="switch"><input type="checkbox" data-y="' + y + '"' + (vis.indexOf(y) >= 0 ? ' checked' : '') + '> Curso ' + B.courseLabel(y) + ' <small>(1 sep ' + y + ' – 31 jul ' + (y + 1) + ')</small></label>';
       }).join('') + '</div></section>' +
+      (B.store.readOnly() ? '' : '<section class="card" id="sec-card"><h3>Acceso y seguridad</h3><p class="hint">Usuario, clave y Google Authenticator de cada cuenta. Con Authenticator activado, para entrar hace falta la clave <b>y</b> el código de 6 cifras de la app. Al cambiar algo aquí se cierran todas las sesiones abiertas y hay que volver a entrar.</p><div id="sec-list" class="hint">Cargando…</div></section>') +
       '<section class="card" id="backup-card"><h3>Copia de seguridad</h3><p class="hint">Descarga en un archivo todas las habitaciones, inquilinas, contratos, cobros e incidencias. Guárdalo en un sitio seguro: contiene datos personales.</p>' +
       '<div><button class="btn plain" type="button" id="backup">Descargar copia</button></div>' +
       '<h3 style="margin-top:18px">Copias automáticas</h3><p class="hint">Cada noche se guarda sola una copia en el almacén (habitaciones, inquilinas, contratos, cobros, consumos, incidencias y solicitudes). Se guardan los últimos 30 días; las fotos y documentos se archivan una vez y no se borran.</p>' +
@@ -1402,6 +1403,7 @@
     });
     if ($('aj-ya')) $('aj-ya').onchange = function () { aj.entrarYa = this.checked; A.saveRooms(); };
     $('export-all').onclick = function () { exportAll(this, $('export-st')); };
+    if (!B.store.readOnly()) pintaAcceso();
     function pintaCopias() {
       if (!B.store.remote) { $('copias-list').textContent = 'Solo funciona con la web publicada.'; return; }
       B.store.copias().then(function (j) {
@@ -1433,6 +1435,109 @@
       var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'bsl-copia-' + today() + '.json';
       document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
     };
+  }
+
+  /* ---------- Acceso y seguridad: usuario/clave y Google Authenticator (api/acceso) ---------- */
+  var SEC_NOM = { admin: 'Administrador', lectura: 'Comercial (solo lectura)' };
+  function pintaAcceso() {
+    var box = $('sec-list'); if (!box) return;
+    if (!B.store.remote) { box.textContent = 'Solo funciona con la web publicada.'; return; }
+    B.store.acceso().then(function (j) {
+      box.className = 'sec-list';
+      box.innerHTML = j.cuentas.map(function (c) {
+        return '<div class="sec-row"><div><b>' + SEC_NOM[c.rol] + '</b><small>Usuario: ' + esc(c.user || '(el de siempre)') + ' · Clave: ' + (c.claveNueva ? 'propia' : 'la de siempre') + '</small>' +
+          '<small>' + (c.totp ? '✅ Google Authenticator activado · ' + c.emergencia + ' códigos de emergencia' : '⚠️ Sin Google Authenticator') + '</small></div>' +
+          '<div class="sec-btns"><button type="button" class="btn plain sm" data-sec="clave|' + c.rol + '">Cambiar usuario y clave</button>' +
+          (c.totp ? '<button type="button" class="btn plain sm" data-sec="emerg|' + c.rol + '">Nuevos códigos de emergencia</button><button type="button" class="btn plain sm danger" data-sec="quitar|' + c.rol + '">Quitar Authenticator</button>'
+            : '<button type="button" class="btn sm" data-sec="totp|' + c.rol + '">Activar Google Authenticator</button>') + '</div></div>';
+      }).join('');
+      box.querySelectorAll('[data-sec]').forEach(function (bt) {
+        bt.onclick = function () {
+          var k = bt.getAttribute('data-sec').split('|'), c = j.cuentas.filter(function (x) { return x.rol === k[1]; })[0];
+          ({ clave: secClave, totp: secTotp, quitar: secQuitar, emerg: secEmerg })[k[0]](c);
+        };
+      });
+    }, function (e) { if (e.status === 401) return A.expired(); box.textContent = e.message; });
+  }
+  function secSalir(msg) { alert(msg); B.store.logout(); location.reload(); }
+  function secDlg(html) {
+    var d = document.createElement('dialog'); d.className = 'gdlg sec-dlg';
+    d.innerHTML = '<div class="dform"><div class="dh"><h3></h3><button type="button" class="dx" aria-label="Cerrar">✕</button></div><div class="dbody sec-body">' + html + '</div></div>';
+    document.body.appendChild(d);
+    d.querySelector('.dx').onclick = function () { d.close(); };
+    d.addEventListener('close', function () { d.remove(); });
+    if (d.showModal) d.showModal(); else d.setAttribute('open', '');
+    return d;
+  }
+  function secClave(c) {
+    var yo = ''; try { yo = sessionStorage.getItem('bsl-user') || ''; } catch (e) { /* nada */ }
+    openForm({ title: 'Usuario y clave · ' + SEC_NOM[c.rol], ok: 'Guardar y volver a entrar',
+      fields: [{ k: 'user', label: 'Usuario' }, { k: 'nueva', label: 'Clave nueva (mínimo 10 caracteres)', type: 'password' }, { k: 'rep', label: 'Repite la clave nueva', type: 'password' },
+        { k: 'nota', type: 'html', html: '<p class="hint">Usa una clave que no uses en ningún otro sitio. Al guardar se cierran todas las sesiones.</p>' }],
+      values: { user: c.user || (c.rol === 'admin' ? yo : '') },
+      onSave: function (v) {
+        if (!v.user) return 'Escribe el usuario.';
+        if ((v.nueva || '').length < 10) return 'La clave tiene que tener al menos 10 caracteres.';
+        if (v.nueva !== v.rep) return 'Las dos claves no coinciden.';
+        B.store.accesoOp({ op: 'clave', rol: c.rol, user: v.user.toLowerCase(), nueva: v.nueva }).then(function () {
+          secSalir('Clave cambiada. Ahora vuelve a entrar' + (c.rol === 'admin' ? ' con tu usuario y la clave nueva.' : '. El comercial ya tiene que usar la clave nueva.'));
+        }, function (e) { if (e.status === 401) return A.expired(); A.alert(e.message); });
+      } });
+  }
+  function cargaQR() { // qrcode-generator (MIT, Kazuhiko Arase), copiado en js/vendor para no depender de otro servidor
+    if (window.qrcode) return Promise.resolve();
+    return new Promise(function (ok, ko) {
+      var sc = document.createElement('script'); sc.src = '/js/vendor/qrcode-generator.js';
+      sc.onload = ok; sc.onerror = function () { ko(new Error('No se ha podido cargar el código QR.')); }; document.head.appendChild(sc);
+    });
+  }
+  function secCodigos(d, cods, salir) {
+    var txt = 'Códigos de emergencia · BSL Panel\nCada uno sirve UNA vez para entrar si no tienes el móvil.\n\n' + cods.join('\n');
+    d.querySelector('.sec-body').innerHTML = '<p><b>Guarda estos códigos de emergencia</b> en un sitio seguro (no en el móvil que tiene la app). Cada uno sirve una sola vez para entrar si pierdes el móvil. No se volverán a mostrar.</p>' +
+      '<ol class="sec-codes">' + cods.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ol>' +
+      '<div class="sec-btns"><button type="button" class="btn plain sm" id="sc-copy">Copiar</button><button type="button" class="btn plain sm" id="sc-dl">Descargar .txt</button></div>' +
+      '<p><button type="button" class="btn" id="sc-ok">' + (salir ? 'Ya los he guardado · volver a entrar' : 'Ya los he guardado') + '</button></p>';
+    d.querySelector('#sc-copy').onclick = function () { try { navigator.clipboard.writeText(txt); this.textContent = 'Copiados'; } catch (e) { /* nada */ } };
+    d.querySelector('#sc-dl').onclick = function () { var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: 'text/plain' })); a.download = 'BSL-codigos-emergencia.txt'; a.click(); };
+    d.querySelector('#sc-ok').onclick = function () { d.close(); if (salir) { B.store.logout(); location.reload(); } else pintaAcceso(); };
+    d.querySelector('.dx').onclick = function () { if (confirm('¿Has guardado los códigos? No se volverán a mostrar.')) d.querySelector('#sc-ok').onclick(); };
+  }
+  function secTotp(c) {
+    var yo = ''; try { yo = sessionStorage.getItem('bsl-user') || ''; } catch (e) { /* nada */ }
+    var user = c.user || (c.rol === 'admin' ? yo : '');
+    if (!user) { user = (prompt('Usuario de la cuenta «' + SEC_NOM[c.rol] + '» (el que usa para entrar):') || '').trim(); if (!user) return; }
+    var d = secDlg('<p class="hint">Preparando…</p>'); d.querySelector('h3').textContent = 'Google Authenticator · ' + SEC_NOM[c.rol];
+    B.store.accesoOp({ op: 'totp-preparar', rol: c.rol, user: user.toLowerCase() }).then(function (r) {
+      d.querySelector('.sec-body').innerHTML =
+        '<ol class="sec-steps"><li>Instala <b>Google Authenticator</b> en el móvil' + (c.rol === 'admin' ? '' : ' del comercial') + ' (App Store o Google Play).</li>' +
+        '<li>Pulsa <b>+</b> → <b>Escanear código QR</b> y escanea este código:</li></ol>' +
+        '<div class="sec-qr" id="sec-qr"></div>' +
+        '<p class="hint">¿No puedes escanear? En la app elige «Introducir clave de configuración» y escribe: <code class="sec-key">' + esc(r.secret.replace(/(.{4})/g, '$1 ').trim()) + '</code></p>' +
+        '<ol class="sec-steps" start="3"><li>Escribe el código de 6 cifras que aparece en la app:</li></ol>' +
+        '<form class="sec-form" id="sec-f"><input id="sec-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456"><button class="btn" type="submit">Activar</button></form>' +
+        '<p class="derr" id="sec-err" hidden></p>';
+      cargaQR().then(function () { var q = window.qrcode(0, 'M'); q.addData(r.uri); q.make(); d.querySelector('#sec-qr').innerHTML = q.createSvgTag({ cellSize: 5, margin: 2, scalable: false }); },
+        function (e) { d.querySelector('#sec-qr').textContent = e.message + ' Usa la clave de configuración.'; });
+      d.querySelector('#sec-code').focus();
+      d.querySelector('#sec-f').onsubmit = function (e) {
+        e.preventDefault();
+        var err = d.querySelector('#sec-err'), btn = this.querySelector('.btn'); btn.disabled = true; err.hidden = true;
+        B.store.accesoOp({ op: 'totp-confirmar', rol: c.rol, code: d.querySelector('#sec-code').value.trim() }).then(function (x) {
+          secCodigos(d, x.codigos, true);
+        }, function (x) { btn.disabled = false; if (x.status === 401) return A.expired(); err.textContent = x.message; err.hidden = false; });
+      };
+    }, function (e) { d.close(); if (e.status === 401) return A.expired(); A.alert(e.message); });
+  }
+  function secQuitar(c) {
+    if (!confirm('¿Quitar Google Authenticator de «' + SEC_NOM[c.rol] + '»? Para entrar bastará con usuario y clave. Se cerrarán todas las sesiones.')) return;
+    B.store.accesoOp({ op: 'totp-quitar', rol: c.rol }).then(function () { secSalir('Google Authenticator quitado. Vuelve a entrar.'); },
+      function (e) { if (e.status === 401) return A.expired(); A.alert(e.message); });
+  }
+  function secEmerg(c) {
+    if (!confirm('¿Generar códigos de emergencia nuevos para «' + SEC_NOM[c.rol] + '»? Los anteriores dejarán de valer.')) return;
+    B.store.accesoOp({ op: 'emergencia', rol: c.rol }).then(function (x) {
+      var d = secDlg(''); d.querySelector('h3').textContent = 'Códigos de emergencia · ' + SEC_NOM[c.rol]; secCodigos(d, x.codigos, false);
+    }, function (e) { if (e.status === 401) return A.expired(); A.alert(e.message); });
   }
 
   /* ---------- Descarga completa: ZIP con Excel + fotos + documentos ---------- */

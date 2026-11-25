@@ -283,15 +283,23 @@
         return chain.then(function () { return new Blob(partes, { type: inf.type }); });
       });
     },
-    login: function (user, key) {
-      return fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ user: user, key: key }) })
+    // Si la cuenta tiene Google Authenticator, la primera llamada (sin código) devuelve {need2fa: true}
+    login: function (user, key, code) {
+      return fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ user: user, key: key, code: code || undefined }) })
         .then(function (r) {
-          if (r.status === 200) return r.json().then(function (j) { setToken(j.token); return true; });
+          if (r.status === 200) return r.json().then(function (j) { if (j.need2fa) return { need2fa: true }; setToken(j.token); return j; });
           if (!isJson(r)) throw new Error('El acceso solo funciona en la web publicada.');
           return r.json().then(function (j) { throw new Error(j.error || 'Usuario o clave incorrectos.'); });
         });
     },
     logout: function () { setToken(''); },
+    // Ajustes → Acceso y seguridad (solo administrador)
+    acceso: function () {
+      return fetch('/api/acceso', { headers: { Authorization: 'Bearer ' + getToken() }, cache: 'no-store' }).then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) { var e = new Error(j.error || ('Error ' + r.status)); e.status = r.status; throw e; } return j; });
+      });
+    },
+    accesoOp: function (data) { return post('/api/acceso', data, true); },
     // Datos privados de gestión (inquilinas, contratos, cobros, incidencias)
     loadGestion: function () {
       var empty = { inquilinas: [], contratos: [], cobros: [], incidencias: [] };

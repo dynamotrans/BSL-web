@@ -13,7 +13,7 @@ async function read(pathname) {
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   if (!blobReady()) return send(res, 503, { error: 'Almacén no conectado' });
-  if (!isAuthed(req)) return send(res, 401, { error: 'Sesión caducada. Vuelve a entrar.' });
+  if (!(await isAuthed(req))) return send(res, 401, { error: 'Sesión caducada. Vuelve a entrar.' });
 
   if (req.method === 'GET') {
     const out = [];
@@ -28,7 +28,7 @@ export default async function handler(req, res) {
   }
 
   if (req.method === 'POST') {
-    if (!canWrite(req)) return send(res, 403, { error: READONLY_MSG });
+    if (!(await canWrite(req))) return send(res, 403, { error: READONLY_MSG });
     const b = req.body || {};
     if (!/^[a-z0-9]{6,30}$/.test(String(b.id || ''))) return send(res, 400, { error: 'Pre-reserva no válida' });
     const path = PREFIX + b.id + '.json';
