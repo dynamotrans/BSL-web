@@ -64,7 +64,15 @@ export async function checkLogin(user, key) {
     if (c && c.clave) { if (c.user === u && verificarClave(k, c.clave)) return rol; }
     else if (same(sha256(u + ':' + k), rol === 'admin' ? ADMIN_HASH : READER_HASH)) return rol;
   }
+  // Recuperación si el administrador olvida la clave: variable BSL_RECUPERAR_CLAVE en Vercel (no en el código).
+  // Solo vale para el administrador y solo si tiene Google Authenticator activado (el código sigue siendo obligatorio).
+  const rec = recuperacionActiva(a), ad = a.usuarios.admin || {};
+  if (rec && (!ad.user || ad.user === u) && same(sha256(k), sha256(rec))) return 'admin';
   return false;
+}
+export function recuperacionActiva(a) {
+  const r = String(process.env.BSL_RECUPERAR_CLAVE || '').trim();
+  return r.length >= 10 && a && a.usuarios && a.usuarios.admin && a.usuarios.admin.totp ? r : '';
 }
 
 /* ---------- Google Authenticator (TOTP, RFC 6238: SHA-1, 6 cifras, 30 s) ---------- */

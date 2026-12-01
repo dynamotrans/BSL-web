@@ -1444,7 +1444,7 @@
     if (!B.store.remote) { box.textContent = 'Solo funciona con la web publicada.'; return; }
     B.store.acceso().then(function (j) {
       box.className = 'sec-list';
-      box.innerHTML = j.cuentas.map(function (c) {
+      box.innerHTML = (j.recuperacion ? '<p class="derr">⚠️ Está activa la clave de recuperación de Vercel. Cambia aquí tu clave del Administrador y después <b>borra la variable BSL_RECUPERAR_CLAVE</b> en Vercel (Settings → Environment Variables).</p>' : '') + j.cuentas.map(function (c) {
         return '<div class="sec-row"><div><b>' + SEC_NOM[c.rol] + '</b><small>Usuario: ' + esc(c.user || '(el de siempre)') + ' · Clave: ' + (c.claveNueva ? 'propia' : 'la de siempre') + '</small>' +
           '<small>' + (c.totp ? '✅ Google Authenticator activado · ' + c.emergencia + ' códigos de emergencia' : '⚠️ Sin Google Authenticator') + '</small></div>' +
           '<div class="sec-btns"><button type="button" class="btn plain sm" data-sec="clave|' + c.rol + '">Cambiar usuario y clave</button>' +

@@ -1,4 +1,4 @@
-import { isAuthed, leerAcceso, guardarAcceso, rotarSesiones, hashClave, nuevoTotp, verificarTotp, codigosEmergencia, ROLES, blobReady, send } from './_lib.js';
+import { recuperacionActiva, isAuthed, leerAcceso, guardarAcceso, rotarSesiones, hashClave, nuevoTotp, verificarTotp, codigosEmergencia, ROLES, blobReady, send } from './_lib.js';
 
 // Ajustes → «Acceso y seguridad» (solo administrador): usuario y clave de cada cuenta y Google Authenticator.
 // Lo que cambia la seguridad (clave nueva, activar o quitar el código) cierra todas las sesiones abiertas.
@@ -10,7 +10,7 @@ export default async function handler(req, res) {
   const cuenta = (rol) => a.usuarios[rol] || (a.usuarios[rol] = {});
 
   if (req.method === 'GET') {
-    return send(res, 200, { cuentas: ROLES.map((rol) => { const c = a.usuarios[rol] || {}; return { rol, user: c.user || '', claveNueva: !!c.clave, totp: !!c.totp, emergencia: (c.recup || []).length }; }) });
+    return send(res, 200, { recuperacion: !!recuperacionActiva(a), cuentas: ROLES.map((rol) => { const c = a.usuarios[rol] || {}; return { rol, user: c.user || '', claveNueva: !!c.clave, totp: !!c.totp, emergencia: (c.recup || []).length }; }) });
   }
   if (req.method !== 'POST') return send(res, 405, { error: 'Método no permitido' });
   const b = req.body || {}, rol = b.rol;
