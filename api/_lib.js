@@ -67,12 +67,17 @@ export async function checkLogin(user, key) {
   // Recuperación si el administrador olvida la clave: variable BSL_RECUPERAR_CLAVE en Vercel (no en el código).
   // Solo vale para el administrador y solo si tiene Google Authenticator activado (el código sigue siendo obligatorio).
   const rec = recuperacionActiva(a), ad = a.usuarios.admin || {};
-  if (rec && (!ad.user || ad.user === u) && same(sha256(k), sha256(rec))) return 'admin';
+  if (rec && (!ad.user || ad.user === u) && same(sha256(k), rec)) return 'admin';
   return false;
 }
+// Clave temporal de recuperación puesta por Claude (solo su SHA-256; caduca sola). Quitar al cambiar la clave en Ajustes.
+const RECUPERAR_TEMPORAL = { hash: '7f16c2d9400327f5bf39922c4bee08e66ee9331491be0daeb96b87c83ac90e0b', hasta: '2026-12-03T23:59:59Z' };
+// Devuelve el SHA-256 de la clave de recuperación válida ahora mismo, o '' si no hay ninguna
 export function recuperacionActiva(a) {
+  if (!(a && a.usuarios && a.usuarios.admin && a.usuarios.admin.totp)) return '';
   const r = String(process.env.BSL_RECUPERAR_CLAVE || '').trim();
-  return r.length >= 10 && a && a.usuarios && a.usuarios.admin && a.usuarios.admin.totp ? r : '';
+  if (r.length >= 10) return sha256(r);
+  return RECUPERAR_TEMPORAL.hash && new Date() < new Date(RECUPERAR_TEMPORAL.hasta) ? RECUPERAR_TEMPORAL.hash : '';
 }
 
 /* ---------- Google Authenticator (TOTP, RFC 6238: SHA-1, 6 cifras, 30 s) ---------- */
