@@ -207,9 +207,10 @@ dialog.gdlg.sec-dlg{width:min(460px,calc(100% - 24px))}
 .sec-form{display:flex;gap:8px}.sec-form input{flex:1;min-width:0;font-size:1.2rem;letter-spacing:.3em;text-align:center}
 .sec-steps{margin:0;padding-left:1.2em;display:grid;gap:6px}
 .sec-codes{margin:0;padding-left:1.4em;columns:2;font:600 1rem/1.8 var(--mono,monospace)}
-.cdocs{display:flex;flex-wrap:wrap;gap:6px;margin:3px 0}
-.cdoc{display:inline-flex;align-items:center;max-width:100%;padding:4px 10px;border-radius:999px;background:#eef3f2;color:#10292a;font-weight:600;text-decoration:underline;text-underline-offset:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
-.cdoc:hover{background:#e2ecea}
+.crow>span{min-width:0;flex:1 1 auto}
+.crow .cdocs{display:flex;flex-wrap:wrap;gap:6px;margin:3px 0;min-width:0;max-width:100%}
+.crow .cdoc{display:block;max-width:100%;min-width:0;padding:4px 10px;border-radius:999px;background:#eef3f2;color:#10292a;font-weight:600;text-decoration:underline;text-underline-offset:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+.crow .cdoc:hover{background:#e2ecea}
 .cdocs.none{font-style:italic}
 .kv{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(200px,100%),1fr));gap:10px 20px;margin:0}
 .kv dt{font-size:.78rem;color:var(--muted);font-weight:600}

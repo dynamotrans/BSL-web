@@ -915,7 +915,7 @@
         return '<button type="button" class="crow" data-c="' + c.id + '"><span><b>' + esc(roomName(c.habitacionId)) + '</b><small>' + fmt(c.desde) + ' → ' + fmt(c.hasta) + ' · ' + money(c.precio) + ' + ' + money(c.gastos) + ' gastos · día ' + (c.diaPago || 5) + '</small>' +
           // Documentos subidos al contrato: cada uno con su nombre; al pulsarlo se abre
           ((c.docs || []).length ? '<small class="cdocs">' + c.docs.map(function (d, i) {
-            return '<span class="cdoc" role="link" tabindex="0" data-od="' + c.id + '|' + i + '" title="Abrir">' + (d.tipo === 'pdf' ? '📄 ' : '🖼️ ') + esc(d.nombre || 'Documento') + '</span>';
+            return '<span class="cdoc" role="link" tabindex="0" data-od="' + c.id + '|' + i + '" title="Abrir: ' + esc(d.nombre || 'Documento') + '">' + (d.tipo === 'pdf' ? '📄 ' : '🖼️ ') + esc(d.nombre || 'Documento') + '</span>';
           }).join('') + '</small>' : '<small class="cdocs none">Sin documentos subidos</small>') +
           '<small>Fianza ' + money(c.fianza) + ' · ' + esc({ pendiente: 'pendiente', cobrada: 'cobrada', devuelta: 'devuelta' }[c.fianzaEstado || 'pendiente']) + '</small>' +
           (c.creadoEn || c.editadoEn ? '<small class="stamp">' + (c.creadoEn ? 'Creado el ' + fmtDT(c.creadoEn) : '') + (c.editadoEn ? (c.creadoEn ? ' · ' : '') + 'Modificado el ' + fmtDT(c.editadoEn) : '') + '</small>' : '') + '</span>' + chip(st[0], st[1]) + '</button>';
